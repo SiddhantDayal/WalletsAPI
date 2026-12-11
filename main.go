@@ -407,11 +407,16 @@ func (a *app) transfer(w http.ResponseWriter, r *http.Request, fromID string) {
 		writeError(w, 500, "transfer failed")
 		return
 	}
+	var sender account
+	if err = tx.QueryRowContext(r.Context(), `SELECT id, username, balance_paise FROM accounts WHERE id=$1`, fromID).Scan(&sender.ID, &sender.Username, &sender.Balance); err != nil {
+		writeError(w, 500, "transfer failed")
+		return
+	}
 	if err = tx.Commit(); err != nil {
 		writeError(w, 500, "transfer failed; please check balances before retrying")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"status": "transferred", "from_account_id": fromID, "to_account_id": in.ToAccountID, "amount_paise": in.Amount})
+	writeJSON(w, 200, map[string]any{"status": "transferred", "from_account_id": fromID, "to_account_id": in.ToAccountID, "amount_paise": in.Amount, "account": sender})
 }
 
 func passwordHash(password string, salt, pepper []byte) []byte {

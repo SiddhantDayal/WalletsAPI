@@ -71,10 +71,14 @@ function showAccount(account) {
   setTab(walletCard, 'deposit');
 }
 
-async function refreshBalance() {
+document.querySelector('#view-balance').addEventListener('click', async () => {
   if (!accountId) return;
-  showAccount(await api(`/api/accounts/${accountId}`));
-}
+  try {
+    const account = await api(`/api/accounts/${accountId}`);
+    document.querySelector('#balance').textContent = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(account.balance_paise / 100);
+    message('Balance updated.');
+  } catch (error) { message(error.message, 'error'); }
+});
 
 document.querySelector('#create-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -115,8 +119,8 @@ document.querySelector('#transfer-form').addEventListener('submit', async event 
   const data = formData(form);
   try {
     const amountPaise = rupeesToPaise(data.amount_rupees);
-    await api('/api/accounts/transfer', { method: 'POST', body: JSON.stringify({ to_account_id: data.to_account_id, amount_paise: amountPaise }) });
-    await refreshBalance();
+    const result = await api('/api/accounts/transfer', { method: 'POST', body: JSON.stringify({ to_account_id: data.to_account_id, amount_paise: amountPaise }) });
+    showAccount(result.account);
     form.reset();
     message('Transfer successful.');
   } catch (error) { message(error.message, 'error'); }
