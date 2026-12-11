@@ -2,6 +2,7 @@ const notice = document.querySelector('#notice');
 const accessCard = document.querySelector('#access-card');
 const walletCard = document.querySelector('#wallet-card');
 let accountId = null;
+let balanceVisible = false;
 
 function message(text, kind = 'success') {
   notice.textContent = text;
@@ -65,7 +66,11 @@ function showAccount(account) {
   accountId = account.id;
   document.querySelector('#account-name').textContent = account.username;
   document.querySelector('#account-id').textContent = account.id;
-  document.querySelector('#balance').textContent = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(account.balance_paise / 100);
+  balanceVisible = false;
+  document.querySelector('#balance').textContent = '••••••';
+  const balanceButton = document.querySelector('#view-balance');
+  balanceButton.textContent = 'View Balance';
+  balanceButton.setAttribute('aria-pressed', 'false');
   accessCard.classList.add('hidden');
   walletCard.classList.remove('hidden');
   setTab(walletCard, 'deposit');
@@ -73,10 +78,20 @@ function showAccount(account) {
 
 document.querySelector('#view-balance').addEventListener('click', async () => {
   if (!accountId) return;
+  const button = document.querySelector('#view-balance');
+  if (balanceVisible) {
+    balanceVisible = false;
+    document.querySelector('#balance').textContent = '••••••';
+    button.textContent = 'View Balance';
+    button.setAttribute('aria-pressed', 'false');
+    return;
+  }
   try {
     const account = await api(`/api/accounts/${accountId}`);
     document.querySelector('#balance').textContent = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(account.balance_paise / 100);
-    message('Balance updated.');
+    balanceVisible = true;
+    button.textContent = 'Hide Balance';
+    button.setAttribute('aria-pressed', 'true');
   } catch (error) { message(error.message, 'error'); }
 });
 

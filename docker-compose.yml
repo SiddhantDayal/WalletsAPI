@@ -2,26 +2,33 @@ services:
   db:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: wallet
-      POSTGRES_PASSWORD: wallet
-      POSTGRES_DB: wallet
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-wallet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wallet}
+      POSTGRES_DB: ${POSTGRES_DB:-wallet}
     volumes:
       - wallet_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U wallet -d wallet"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 3s
       timeout: 3s
       retries: 15
   app:
     build: .
     environment:
-      DATABASE_URL: postgres://wallet:wallet@db:5432/wallet?sslmode=disable
+      DATABASE_URL: postgres://${POSTGRES_USER:-wallet}:${POSTGRES_PASSWORD:-wallet}@db:5432/${POSTGRES_DB:-wallet}?sslmode=disable
       PASSWORD_SECRET: ${PASSWORD_SECRET:-local-development-secret-change-me}
       PORT: 8080
     ports:
       - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+  adminer:
+    image: adminer:latest
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    ports:
+      - "127.0.0.1:8081:8080"
     depends_on:
       db:
         condition: service_healthy

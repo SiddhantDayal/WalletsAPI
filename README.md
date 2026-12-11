@@ -4,7 +4,7 @@ A small Go wallet service with a plain HTML frontend and PostgreSQL storage. Acc
 
 ## Run the app and database with Docker
 
-Evaluators do not need to install or maintain PostgreSQL separately. Docker Compose starts three containers: the Go application, PostgreSQL, and Adminer, a browser-based database client that supports PostgreSQL. The database data is kept in the `wallet_data` Docker volume. The PostgreSQL and Adminer ports are bound to localhost for local evaluation.
+Evaluators do not need to install or maintain PostgreSQL separately. Docker Compose starts three containers: the Go application, PostgreSQL, and Adminer, a browser-based database client that supports PostgreSQL. The database data is kept in the `wallet_data` Docker volume. PostgreSQL is reachable only inside the Compose network; Adminer is bound to localhost for local evaluation.
 
 Requirements: Docker Desktop (or Docker Engine) with the Compose plugin.
 
