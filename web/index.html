@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket Wallet</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header><div class="mark">₹</div><div><p class="eyebrow">WALLET SERVICE</p><h1>Pocket Wallet</h1></div></header>
+    <p class="intro">A simple paise-based wallet. Create an account or log in to manage your balance.</p>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <section class="grid">
+      <article class="card" id="access-card">
+        <h2>Get started</h2>
+        <form id="create-form" class="stack">
+          <h3>Create account</h3>
+          <label>Username<input name="username" minlength="3" maxlength="50" required autocomplete="username"></label>
+          <label>Password<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+          <button type="submit" class="secondary">Create account</button>
+        </form>
+        <form id="login-form" class="stack divider">
+          <h3>Log in</h3>
+          <label>Username<input name="username" required autocomplete="username"></label>
+          <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+          <button type="submit">Log in</button>
+        </form>
+      </article>
+      <article class="card wallet hidden" id="wallet-card">
+        <div class="wallet-head"><div><p class="eyebrow">SIGNED IN AS</p><h2 id="account-name"></h2></div><button id="refresh" class="quiet">Refresh</button></div>
+        <p class="balance-label">Available balance</p><p class="balance"><span id="balance">0</span> <small>paise</small></p>
+        <p class="account-id">Account ID: <code id="account-id"></code></p>
+        <form id="deposit-form" class="inline-form">
+          <h3>Deposit</h3><label>Amount in paise<input name="amount_paise" type="number" min="1" step="1" required></label><button type="submit">Deposit</button>
+        </form>
+        <form id="transfer-form" class="inline-form">
+          <h3>Transfer</h3><label>Recipient account ID<input name="to_account_id" type="number" min="1" step="1" required></label><label>Amount in paise<input name="amount_paise" type="number" min="1" step="1" required></label><button type="submit">Send money</button>
+        </form>
+        <button id="logout" class="quiet logout">Log out</button>
+      </article>
+    </section>
+    <footer>Balances are stored as whole paise. Example: ₹1.00 = 100 paise.</footer>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>

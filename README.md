@@ -1,0 +1,65 @@
+# Wallet API
+
+A small Go wallet service with a plain HTML frontend and PostgreSQL storage. Account balances are integer paise. Passwords are salted and hashed with PBKDF2-HMAC-SHA256; the server-side pepper is read from `PASSWORD_SECRET`.
+
+## Run the app and database with Docker
+
+Evaluators do not need to install or maintain PostgreSQL separately. Docker Compose starts two containers: the Go application and its PostgreSQL database. The database is available only to the app through the Compose network, and its data is kept in the `wallet_data` Docker volume.
+
+Requirements: Docker Desktop (or Docker Engine) with the Compose plugin.
+
+1. In the project directory, copy the example environment file:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+   PowerShell equivalent:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+2. Edit `.env` and set `PASSWORD_SECRET` to a long random value. The Compose file supplies local development PostgreSQL credentials; evaluators do not need to create a database themselves.
+3. Build and start both containers:
+
+   ```sh
+   docker compose up --build
+   ```
+
+4. Open <http://localhost:8080> in a browser. Create an account, then log in to deposit or transfer money.
+
+Stop the containers with `Ctrl+C`, or run `docker compose down`. The named `wallet_data` volume remains, so the database survives a normal stop and restart. To erase the local database and all wallet data, run `docker compose down -v`.
+
+## Run the Go app against an existing PostgreSQL database
+
+This is optional; the Docker Compose setup above is self-contained. For a separately managed database, create an empty database and set `DATABASE_URL` to its connection string, along with `PASSWORD_SECRET` and optionally `PORT`, then run `go run .`. The service creates its tables at startup. Do not commit `.env` or real credentials.
+
+## API routes
+
+All request and response bodies use JSON. Amounts are positive integer paise. The browser UI sends the session cookie automatically.
+
+| Method | Route | Purpose | Auth |
+| --- | --- | --- | --- |
+| POST | `/api/accounts` | Create an account with `username` and `password` | No |
+| POST | `/api/login` | Log in with `username` and `password` | No |
+| POST | `/api/logout` | End the current session | Yes |
+| POST | `/api/accounts/deposit` | Deposit `amount_paise` | Yes |
+| GET | `/api/accounts/{id}` | Read the signed-in account's information | Yes; own account only |
+| POST | `/api/accounts/transfer` | Transfer `amount_paise` to `to_account_id` | Yes |
+
+Example create request:
+
+```sh
+curl -i -X POST http://localhost:8080/api/accounts \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"alice","password":"correct-horse-battery"}'
+```
+
+Login returns an HttpOnly session cookie. Pass that cookie to the authenticated routes when using a command-line client. Transfers run in a database transaction, lock both accounts in ID order, and reject insufficient funds. Account IDs are random positive 62-bit integers, with PostgreSQL enforcing uniqueness.
+
+## Notes
+
+Sessions are stored in PostgreSQL and expire after 24 hours. Password hashing uses the Go standard library; for production, prefer a maintained password-hashing package such as Argon2id or bcrypt, add rate limiting and CSRF protection, and use HTTPS.
+
+One thing I would change with more time: add automated integration tests that start a temporary PostgreSQL instance and exercise concurrent transfers end to end.
