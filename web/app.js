@@ -3,6 +3,7 @@ const accessCard = document.querySelector('#access-card');
 const walletCard = document.querySelector('#wallet-card');
 let accountId = null;
 let balanceVisible = false;
+let pendingTransfer = null;
 
 function message(text, kind = 'success') {
   notice.textContent = text;
@@ -32,6 +33,12 @@ function rupeesToPaise(value) {
   const paise = whole * 100 + fraction;
   if (!Number.isSafeInteger(paise) || paise <= 0) throw new Error('Enter a valid amount greater than ₹0.00.');
   return paise;
+}
+
+function createIdempotencyKey() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function setTab(card, name) {
@@ -134,9 +141,18 @@ document.querySelector('#transfer-form').addEventListener('submit', async event 
   const data = formData(form);
   try {
     const amountPaise = rupeesToPaise(data.amount_rupees);
-    const result = await api('/api/accounts/transfer', { method: 'POST', body: JSON.stringify({ to_account_id: data.to_account_id, amount_paise: amountPaise }) });
+    const signature = `${data.to_account_id}:${amountPaise}`;
+    if (!pendingTransfer || pendingTransfer.signature !== signature) {
+      pendingTransfer = { signature, key: createIdempotencyKey() };
+    }
+    const result = await api('/api/accounts/transfer', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': pendingTransfer.key },
+      body: JSON.stringify({ to_account_id: data.to_account_id, amount_paise: amountPaise })
+    });
     showAccount(result.account);
     form.reset();
+    pendingTransfer = null;
     message('Transfer successful.');
   } catch (error) { message(error.message, 'error'); }
 });

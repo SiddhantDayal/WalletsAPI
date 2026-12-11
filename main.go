@@ -107,7 +107,14 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_account_id_fkey;
 	ALTER TABLE accounts ALTER COLUMN id TYPE TEXT USING id::TEXT;
 	ALTER TABLE sessions ALTER COLUMN account_id TYPE TEXT USING account_id::TEXT;
-	ALTER TABLE sessions ADD CONSTRAINT sessions_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE;`)
+	ALTER TABLE sessions ADD CONSTRAINT sessions_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE;
+	CREATE TABLE IF NOT EXISTS transfers (
+		idempotency_key TEXT PRIMARY KEY,
+		from_account_id TEXT NOT NULL REFERENCES accounts(id),
+		to_account_id TEXT NOT NULL REFERENCES accounts(id),
+		amount_paise BIGINT NOT NULL CHECK (amount_paise > 0),
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	);`)
 	return err
 }
 
@@ -291,6 +298,11 @@ func (a *app) transfer(w http.ResponseWriter, r *http.Request, fromID string) {
 	if !decode(w, r, &in) {
 		return
 	}
+	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if !validIdempotencyKey(idempotencyKey) {
+		writeError(w, http.StatusBadRequest, "a valid Idempotency-Key header is required")
+		return
+	}
 	if in.Amount <= 0 || !validID(in.ToAccountID) {
 		writeError(w, 400, "to_account_id and positive amount_paise are required")
 		return
@@ -299,7 +311,7 @@ func (a *app) transfer(w http.ResponseWriter, r *http.Request, fromID string) {
 		writeError(w, 400, "cannot transfer to the same account")
 		return
 	}
-	tx, err := a.db.BeginTx(r.Context(), &sql.TxOptions{Isolation: sql.LevelSerializable})
+	tx, err := a.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		writeError(w, 500, "transfer failed")
 		return
@@ -334,6 +346,36 @@ func (a *app) transfer(w http.ResponseWriter, r *http.Request, fromID string) {
 		writeError(w, 404, "source or destination account not found")
 		return
 	}
+	var insertedKey string
+	err = tx.QueryRowContext(r.Context(), `INSERT INTO transfers(idempotency_key, from_account_id, to_account_id, amount_paise)
+		VALUES($1,$2,$3,$4) ON CONFLICT (idempotency_key) DO NOTHING RETURNING idempotency_key`, idempotencyKey, fromID, in.ToAccountID, in.Amount).Scan(&insertedKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		var priorFrom, priorTo string
+		var priorAmount int64
+		if err = tx.QueryRowContext(r.Context(), `SELECT from_account_id, to_account_id, amount_paise FROM transfers WHERE idempotency_key=$1`, idempotencyKey).Scan(&priorFrom, &priorTo, &priorAmount); err != nil {
+			writeError(w, 500, "could not read prior transfer")
+			return
+		}
+		if priorFrom != fromID || priorTo != in.ToAccountID || priorAmount != in.Amount {
+			writeError(w, http.StatusConflict, "Idempotency-Key was already used for a different transfer")
+			return
+		}
+		var sender account
+		if err = tx.QueryRowContext(r.Context(), `SELECT id, username, balance_paise FROM accounts WHERE id=$1`, fromID).Scan(&sender.ID, &sender.Username, &sender.Balance); err != nil {
+			writeError(w, 500, "could not read sender account")
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			writeError(w, 500, "could not complete transfer request")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"status": "transferred", "from_account_id": fromID, "to_account_id": in.ToAccountID, "amount_paise": in.Amount, "idempotency_key": idempotencyKey, "replayed": true, "account": sender})
+		return
+	}
+	if err != nil {
+		writeError(w, 500, "could not record transfer")
+		return
+	}
 	if balances[fromID] < in.Amount {
 		writeError(w, 400, "insufficient funds")
 		return
@@ -354,7 +396,7 @@ func (a *app) transfer(w http.ResponseWriter, r *http.Request, fromID string) {
 		writeError(w, 500, "transfer failed; please check balances before retrying")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"status": "transferred", "from_account_id": fromID, "to_account_id": in.ToAccountID, "amount_paise": in.Amount, "account": sender})
+	writeJSON(w, 200, map[string]any{"status": "transferred", "from_account_id": fromID, "to_account_id": in.ToAccountID, "amount_paise": in.Amount, "idempotency_key": idempotencyKey, "replayed": false, "account": sender})
 }
 
 func passwordHash(password string, salt, pepper []byte) []byte {
@@ -400,6 +442,19 @@ func validID(id string) bool {
 		if ch < '0' || ch > '9' {
 			return false
 		}
+	}
+	return true
+}
+
+func validIdempotencyKey(key string) bool {
+	if len(key) == 0 || len(key) > 128 {
+		return false
+	}
+	for _, ch := range key {
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || strings.ContainsRune("-_.:", ch) {
+			continue
+		}
+		return false
 	}
 	return true
 }

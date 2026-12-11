@@ -32,5 +32,18 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      target: build
+    command: ["go", "test", "-count=1", "./..."]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-wallet}:${POSTGRES_PASSWORD:-wallet}@db:5432/${POSTGRES_DB:-wallet}?sslmode=disable
+      TEST_DATABASE_URL: postgres://${POSTGRES_USER:-wallet}:${POSTGRES_PASSWORD:-wallet}@db:5432/${POSTGRES_DB:-wallet}?sslmode=disable
+      PASSWORD_SECRET: ${PASSWORD_SECRET:-local-development-secret-change-me}
+    depends_on:
+      db:
+        condition: service_healthy
 volumes:
   wallet_data:
