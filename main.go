@@ -71,7 +71,6 @@ func main() {
 	mux.HandleFunc("POST /api/accounts", a.createAccount)
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("GET /api/session", a.sessionStatus)
-	mux.HandleFunc("GET /api/evaluation/database", a.evaluationDatabase)
 	mux.HandleFunc("POST /api/logout", a.authenticated(a.logout))
 	mux.HandleFunc("POST /api/accounts/deposit", a.authenticated(a.deposit))
 	mux.HandleFunc("GET /api/accounts/{id}", a.authenticated(a.readAccount))
@@ -210,67 +209,6 @@ func (a *app) sessionStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "account": got})
-}
-
-func (a *app) evaluationDatabase(w http.ResponseWriter, r *http.Request) {
-	type column struct {
-		TableName      string         `json:"table_name"`
-		ColumnName     string         `json:"column_name"`
-		DataType       string         `json:"data_type"`
-		IsNullable     string         `json:"is_nullable"`
-		ColumnDefault  sql.NullString `json:"-"`
-		DefaultDisplay *string        `json:"column_default"`
-	}
-	columns := make([]column, 0)
-	rows, err := a.db.QueryContext(r.Context(), `SELECT table_name, column_name, data_type, is_nullable, column_default
-		FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('accounts','sessions')
-		ORDER BY table_name, ordinal_position`)
-	if err != nil {
-		writeError(w, 500, "could not read database schema")
-		return
-	}
-	for rows.Next() {
-		var c column
-		if err := rows.Scan(&c.TableName, &c.ColumnName, &c.DataType, &c.IsNullable, &c.ColumnDefault); err != nil {
-			rows.Close()
-			writeError(w, 500, "could not read database schema")
-			return
-		}
-		if c.ColumnDefault.Valid {
-			value := c.ColumnDefault.String
-			c.DefaultDisplay = &value
-		}
-		columns = append(columns, c)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		writeError(w, 500, "could not read database schema")
-		return
-	}
-	rows.Close()
-
-	accounts := make([]account, 0)
-	accountRows, err := a.db.QueryContext(r.Context(), `SELECT id, username, balance_paise FROM accounts ORDER BY created_at DESC, id LIMIT 500`)
-	if err != nil {
-		writeError(w, 500, "could not read accounts")
-		return
-	}
-	for accountRows.Next() {
-		var got account
-		if err := accountRows.Scan(&got.ID, &got.Username, &got.Balance); err != nil {
-			accountRows.Close()
-			writeError(w, 500, "could not read accounts")
-			return
-		}
-		accounts = append(accounts, got)
-	}
-	if err := accountRows.Err(); err != nil {
-		accountRows.Close()
-		writeError(w, 500, "could not read accounts")
-		return
-	}
-	accountRows.Close()
-	writeJSON(w, http.StatusOK, map[string]any{"schema": columns, "accounts": accounts, "accounts_limit": 500})
 }
 
 func (a *app) authenticated(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
