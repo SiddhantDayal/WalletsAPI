@@ -8,39 +8,48 @@
 </head>
 <body>
   <main class="shell">
-    <header><div class="mark">₹</div><div><p class="eyebrow">WALLET SERVICE</p><h1>Pocket Wallet</h1></div></header>
-    <p class="intro">A simple paise-based wallet. Create an account or log in to manage your balance.</p>
+    <header><div class="mark">&#8377;</div><div><p class="eyebrow">WALLET SERVICE</p><h1>Pocket Wallet</h1></div><a class="eval-link" href="/database.html">Database <span>(For Evaluation Purposes Do not check if not an evaluator)</span></a></header>
+    <p class="intro">A simple wallet for sending and managing money.</p>
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
-    <section class="grid">
-      <article class="card" id="access-card">
-        <h2>Get started</h2>
-        <form id="create-form" class="stack">
-          <h3>Create account</h3>
-          <label>Username<input name="username" minlength="3" maxlength="50" required autocomplete="username"></label>
-          <label>Password<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
-          <button type="submit" class="secondary">Create account</button>
-        </form>
-        <form id="login-form" class="stack divider">
-          <h3>Log in</h3>
-          <label>Username<input name="username" required autocomplete="username"></label>
-          <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
-          <button type="submit">Log in</button>
-        </form>
-      </article>
-      <article class="card wallet hidden" id="wallet-card">
-        <div class="wallet-head"><div><p class="eyebrow">SIGNED IN AS</p><h2 id="account-name"></h2></div><button id="refresh" class="quiet">Refresh</button></div>
-        <p class="balance-label">Available balance</p><p class="balance"><span id="balance">0</span> <small>paise</small></p>
-        <p class="account-id">Account ID: <code id="account-id"></code></p>
-        <form id="deposit-form" class="inline-form">
-          <h3>Deposit</h3><label>Amount in paise<input name="amount_paise" type="number" min="1" step="1" required></label><button type="submit">Deposit</button>
-        </form>
-        <form id="transfer-form" class="inline-form">
-          <h3>Transfer</h3><label>Recipient account ID<input name="to_account_id" type="number" min="1" step="1" required></label><label>Amount in paise<input name="amount_paise" type="number" min="1" step="1" required></label><button type="submit">Send money</button>
-        </form>
-        <button id="logout" class="quiet logout">Log out</button>
-      </article>
-    </section>
-    <footer>Balances are stored as whole paise. Example: ₹1.00 = 100 paise.</footer>
+    <article class="card" id="access-card">
+      <div class="tabs" role="tablist" aria-label="Account actions">
+        <button class="tab active" type="button" data-tab="create" role="tab" aria-selected="true">Create account</button>
+        <button class="tab" type="button" data-tab="login" role="tab" aria-selected="false">Log in</button>
+      </div>
+      <form id="create-form" class="panel stack">
+        <h2>Create your account</h2>
+        <label>Username<input name="username" minlength="3" maxlength="50" required autocomplete="username"></label>
+        <label>Password<span class="password-field"><input name="password" type="password" minlength="8" required autocomplete="new-password"><button class="password-toggle" type="button" aria-label="Show password" aria-pressed="false"><svg class="eye-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off-icon hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.8 15.8 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10 10 0 0 0 4-.8"/></svg></button></span></label>
+        <button type="submit">Create account</button>
+      </form>
+      <form id="login-form" class="panel stack hidden">
+        <h2>Welcome back</h2>
+        <label>Username<input name="username" required autocomplete="username"></label>
+        <label>Password<span class="password-field"><input name="password" type="password" required autocomplete="current-password"><button class="password-toggle" type="button" aria-label="Show password" aria-pressed="false"><svg class="eye-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off-icon hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a15.8 15.8 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7a10 10 0 0 0 4-.8"/></svg></button></span></label>
+        <button type="submit">Log in</button>
+      </form>
+    </article>
+    <article class="card hidden" id="wallet-card">
+      <div class="wallet-head"><div><p class="eyebrow">SIGNED IN AS</p><h2 id="account-name"></h2></div><button id="logout" class="quiet" type="button">Log out</button></div>
+      <p class="balance-label">Available balance</p><p class="balance"><span id="balance">₹0.00</span></p>
+      <p class="account-id">Account ID: <code id="account-id"></code></p>
+      <div class="tabs" role="tablist" aria-label="Wallet actions">
+        <button class="tab active" type="button" data-tab="deposit" role="tab" aria-selected="true">Deposit</button>
+        <button class="tab" type="button" data-tab="transfer" role="tab" aria-selected="false">Transfer</button>
+      </div>
+      <form id="deposit-form" class="panel stack">
+        <h2>Deposit money</h2>
+        <label>Amount in rupees<input name="amount_rupees" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder="0.00" required></label>
+        <button type="submit">Deposit</button>
+      </form>
+      <form id="transfer-form" class="panel stack hidden">
+        <h2>Send money</h2>
+        <label>Recipient account ID<input name="to_account_id" type="text" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" required></label>
+        <label>Amount in rupees<input name="amount_rupees" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder="0.00" required></label>
+        <button type="submit">Send money</button>
+      </form>
+    </article>
+    <footer>Amounts are entered in rupees and stored as whole paise.</footer>
   </main>
   <script src="/app.js" defer></script>
 </body>

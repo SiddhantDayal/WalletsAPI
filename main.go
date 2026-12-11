@@ -16,7 +16,6 @@ import (
 	"math/big"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -32,7 +31,7 @@ type app struct {
 }
 
 type account struct {
-	ID       int64  `json:"id"`
+	ID       string `json:"id"`
 	Username string `json:"username"`
 	Balance  int64  `json:"balance_paise"`
 }
@@ -71,6 +70,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/accounts", a.createAccount)
 	mux.HandleFunc("POST /api/login", a.login)
+	mux.HandleFunc("GET /api/session", a.sessionStatus)
+	mux.HandleFunc("GET /api/evaluation/database", a.evaluationDatabase)
 	mux.HandleFunc("POST /api/logout", a.authenticated(a.logout))
 	mux.HandleFunc("POST /api/accounts/deposit", a.authenticated(a.deposit))
 	mux.HandleFunc("GET /api/accounts/{id}", a.authenticated(a.readAccount))
@@ -91,7 +92,7 @@ func main() {
 
 func migrate(ctx context.Context, db *sql.DB) error {
 	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS accounts (
-		id BIGINT PRIMARY KEY,
+		id TEXT PRIMARY KEY,
 		username TEXT NOT NULL UNIQUE,
 		password_hash TEXT NOT NULL,
 		password_salt TEXT NOT NULL,
@@ -100,10 +101,14 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	);
 	CREATE TABLE IF NOT EXISTS sessions (
 		token_hash TEXT PRIMARY KEY,
-		account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+		account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
 		expires_at TIMESTAMPTZ NOT NULL
 	);
-	CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);`)
+	CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);
+	ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_account_id_fkey;
+	ALTER TABLE accounts ALTER COLUMN id TYPE TEXT USING id::TEXT;
+	ALTER TABLE sessions ALTER COLUMN account_id TYPE TEXT USING account_id::TEXT;
+	ALTER TABLE sessions ADD CONSTRAINT sessions_account_id_fkey FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE;`)
 	return err
 }
 
@@ -185,7 +190,90 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, got)
 }
 
-func (a *app) authenticated(next func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc {
+func (a *app) sessionStatus(w http.ResponseWriter, r *http.Request) {
+	cookie, err := r.Cookie("wallet_session")
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+		return
+	}
+	h := sha256.Sum256([]byte(cookie.Value))
+	var got account
+	err = a.db.QueryRowContext(r.Context(), `SELECT a.id, a.username, a.balance_paise
+		FROM sessions s JOIN accounts a ON a.id=s.account_id
+		WHERE s.token_hash=$1 AND s.expires_at > now()`, hex.EncodeToString(h[:])).Scan(&got.ID, &got.Username, &got.Balance)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not check session")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "account": got})
+}
+
+func (a *app) evaluationDatabase(w http.ResponseWriter, r *http.Request) {
+	type column struct {
+		TableName      string         `json:"table_name"`
+		ColumnName     string         `json:"column_name"`
+		DataType       string         `json:"data_type"`
+		IsNullable     string         `json:"is_nullable"`
+		ColumnDefault  sql.NullString `json:"-"`
+		DefaultDisplay *string        `json:"column_default"`
+	}
+	columns := make([]column, 0)
+	rows, err := a.db.QueryContext(r.Context(), `SELECT table_name, column_name, data_type, is_nullable, column_default
+		FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('accounts','sessions')
+		ORDER BY table_name, ordinal_position`)
+	if err != nil {
+		writeError(w, 500, "could not read database schema")
+		return
+	}
+	for rows.Next() {
+		var c column
+		if err := rows.Scan(&c.TableName, &c.ColumnName, &c.DataType, &c.IsNullable, &c.ColumnDefault); err != nil {
+			rows.Close()
+			writeError(w, 500, "could not read database schema")
+			return
+		}
+		if c.ColumnDefault.Valid {
+			value := c.ColumnDefault.String
+			c.DefaultDisplay = &value
+		}
+		columns = append(columns, c)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		writeError(w, 500, "could not read database schema")
+		return
+	}
+	rows.Close()
+
+	accounts := make([]account, 0)
+	accountRows, err := a.db.QueryContext(r.Context(), `SELECT id, username, balance_paise FROM accounts ORDER BY created_at DESC, id LIMIT 500`)
+	if err != nil {
+		writeError(w, 500, "could not read accounts")
+		return
+	}
+	for accountRows.Next() {
+		var got account
+		if err := accountRows.Scan(&got.ID, &got.Username, &got.Balance); err != nil {
+			accountRows.Close()
+			writeError(w, 500, "could not read accounts")
+			return
+		}
+		accounts = append(accounts, got)
+	}
+	if err := accountRows.Err(); err != nil {
+		accountRows.Close()
+		writeError(w, 500, "could not read accounts")
+		return
+	}
+	accountRows.Close()
+	writeJSON(w, http.StatusOK, map[string]any{"schema": columns, "accounts": accounts, "accounts_limit": 500})
+}
+
+func (a *app) authenticated(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie("wallet_session")
 		if err != nil {
@@ -193,7 +281,7 @@ func (a *app) authenticated(next func(http.ResponseWriter, *http.Request, int64)
 			return
 		}
 		h := sha256.Sum256([]byte(cookie.Value))
-		var accountID int64
+		var accountID string
 		err = a.db.QueryRowContext(r.Context(), `SELECT account_id FROM sessions WHERE token_hash=$1 AND expires_at > now()`, hex.EncodeToString(h[:])).Scan(&accountID)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "please log in first")
@@ -203,7 +291,7 @@ func (a *app) authenticated(next func(http.ResponseWriter, *http.Request, int64)
 	}
 }
 
-func (a *app) logout(w http.ResponseWriter, r *http.Request, accountID int64) {
+func (a *app) logout(w http.ResponseWriter, r *http.Request, accountID string) {
 	cookie, _ := r.Cookie("wallet_session")
 	h := sha256.Sum256([]byte(cookie.Value))
 	if _, err := a.db.ExecContext(r.Context(), `DELETE FROM sessions WHERE token_hash=$1 AND account_id=$2`, hex.EncodeToString(h[:]), accountID); err != nil {
@@ -214,7 +302,7 @@ func (a *app) logout(w http.ResponseWriter, r *http.Request, accountID int64) {
 	writeJSON(w, 200, map[string]string{"status": "logged out"})
 }
 
-func (a *app) deposit(w http.ResponseWriter, r *http.Request, accountID int64) {
+func (a *app) deposit(w http.ResponseWriter, r *http.Request, accountID string) {
 	var in struct {
 		Amount int64 `json:"amount_paise"`
 	}
@@ -234,9 +322,9 @@ func (a *app) deposit(w http.ResponseWriter, r *http.Request, accountID int64) {
 	writeJSON(w, 200, got)
 }
 
-func (a *app) readAccount(w http.ResponseWriter, r *http.Request, accountID int64) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+func (a *app) readAccount(w http.ResponseWriter, r *http.Request, accountID string) {
+	id := r.PathValue("id")
+	if !validID(id) {
 		writeError(w, 400, "invalid account id")
 		return
 	}
@@ -245,7 +333,7 @@ func (a *app) readAccount(w http.ResponseWriter, r *http.Request, accountID int6
 		return
 	}
 	var got account
-	err = a.db.QueryRowContext(r.Context(), `SELECT id, username, balance_paise FROM accounts WHERE id=$1`, id).Scan(&got.ID, &got.Username, &got.Balance)
+	err := a.db.QueryRowContext(r.Context(), `SELECT id, username, balance_paise FROM accounts WHERE id=$1`, id).Scan(&got.ID, &got.Username, &got.Balance)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, 404, "account not found")
 		return
@@ -257,15 +345,15 @@ func (a *app) readAccount(w http.ResponseWriter, r *http.Request, accountID int6
 	writeJSON(w, 200, got)
 }
 
-func (a *app) transfer(w http.ResponseWriter, r *http.Request, fromID int64) {
+func (a *app) transfer(w http.ResponseWriter, r *http.Request, fromID string) {
 	var in struct {
-		ToAccountID int64 `json:"to_account_id"`
-		Amount      int64 `json:"amount_paise"`
+		ToAccountID string `json:"to_account_id"`
+		Amount      int64  `json:"amount_paise"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	if in.Amount <= 0 || in.ToAccountID <= 0 {
+	if in.Amount <= 0 || !validID(in.ToAccountID) {
 		writeError(w, 400, "to_account_id and positive amount_paise are required")
 		return
 	}
@@ -289,9 +377,10 @@ func (a *app) transfer(w http.ResponseWriter, r *http.Request, fromID int64) {
 		writeError(w, 500, "transfer failed")
 		return
 	}
-	balances := map[int64]int64{}
+	balances := map[string]int64{}
 	for rows.Next() {
-		var id, balance int64
+		var id string
+		var balance int64
 		if err = rows.Scan(&id, &balance); err != nil {
 			break
 		}
@@ -347,13 +436,29 @@ func passwordHash(password string, salt, pepper []byte) []byte {
 	return out
 }
 
-func randomID() (int64, error) {
-	max := new(big.Int).Lsh(big.NewInt(1), 62)
+func randomID() (string, error) {
+	// Generate a positive random uint64 and keep its decimal representation as text.
+	max := new(big.Int).Lsh(big.NewInt(1), 64)
 	n, err := rand.Int(rand.Reader, max)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
-	return n.Int64() + 1, nil
+	if n.Sign() == 0 {
+		n.SetInt64(1)
+	}
+	return n.String(), nil
+}
+
+func validID(id string) bool {
+	if id == "" || len(id) > 20 || id[0] == '0' {
+		return false
+	}
+	for _, ch := range id {
+		if ch < '0' || ch > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dst any) bool {

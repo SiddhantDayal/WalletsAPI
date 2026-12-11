@@ -23,13 +23,52 @@ function formData(form) {
   return Object.fromEntries(new FormData(form).entries());
 }
 
+function rupeesToPaise(value) {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value).trim());
+  if (!match) throw new Error('Enter an amount with up to two decimal places.');
+  const whole = Number(match[1]);
+  const fraction = Number((match[2] || '').padEnd(2, '0'));
+  const paise = whole * 100 + fraction;
+  if (!Number.isSafeInteger(paise) || paise <= 0) throw new Error('Enter a valid amount greater than ₹0.00.');
+  return paise;
+}
+
+function setTab(card, name) {
+  card.querySelectorAll('.tab').forEach(button => {
+    const active = button.dataset.tab === name;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  card.querySelectorAll('.panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== `${name}-form`));
+}
+
+document.querySelectorAll('.tabs').forEach(tabs => {
+  tabs.addEventListener('click', event => {
+    const button = event.target.closest('.tab');
+    if (button) setTab(tabs.closest('.card'), button.dataset.tab);
+  });
+});
+
+document.querySelectorAll('.password-toggle').forEach(button => {
+  button.addEventListener('click', () => {
+    const input = button.parentElement.querySelector('input');
+    const visible = input.type === 'password';
+    input.type = visible ? 'text' : 'password';
+    button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+    button.setAttribute('aria-pressed', String(visible));
+    button.querySelector('.eye-icon').classList.toggle('hidden', visible);
+    button.querySelector('.eye-off-icon').classList.toggle('hidden', !visible);
+  });
+});
+
 function showAccount(account) {
   accountId = account.id;
   document.querySelector('#account-name').textContent = account.username;
   document.querySelector('#account-id').textContent = account.id;
-  document.querySelector('#balance').textContent = account.balance_paise;
+  document.querySelector('#balance').textContent = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(account.balance_paise / 100);
   accessCard.classList.add('hidden');
   walletCard.classList.remove('hidden');
+  setTab(walletCard, 'deposit');
 }
 
 async function refreshBalance() {
@@ -43,8 +82,9 @@ document.querySelector('#create-form').addEventListener('submit', async event =>
   try {
     const account = await api('/api/accounts', { method: 'POST', body: JSON.stringify(formData(form)) });
     form.reset();
-    message(`Account created. Your account ID is ${account.id}. Log in to continue.`);
     document.querySelector('#login-form [name="username"]').value = account.username;
+    setTab(accessCard, 'login');
+    message(`Account created. Your account ID is ${account.id}. Log in to continue.`);
   } catch (error) { message(error.message, 'error'); }
 });
 
@@ -59,28 +99,27 @@ document.querySelector('#login-form').addEventListener('submit', async event => 
 
 document.querySelector('#deposit-form').addEventListener('submit', async event => {
   event.preventDefault();
+  const form = event.currentTarget;
   try {
-    const account = await api('/api/accounts/deposit', { method: 'POST', body: JSON.stringify({ amount_paise: Number(new FormData(event.currentTarget).get('amount_paise')) }) });
+    const amountPaise = rupeesToPaise(new FormData(form).get('amount_rupees'));
+    const account = await api('/api/accounts/deposit', { method: 'POST', body: JSON.stringify({ amount_paise: amountPaise }) });
     showAccount(account);
-    event.currentTarget.reset();
+    form.reset();
     message('Deposit successful.');
   } catch (error) { message(error.message, 'error'); }
 });
 
 document.querySelector('#transfer-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const data = formData(event.currentTarget);
+  const form = event.currentTarget;
+  const data = formData(form);
   try {
-    await api('/api/accounts/transfer', { method: 'POST', body: JSON.stringify({ to_account_id: Number(data.to_account_id), amount_paise: Number(data.amount_paise) }) });
+    const amountPaise = rupeesToPaise(data.amount_rupees);
+    await api('/api/accounts/transfer', { method: 'POST', body: JSON.stringify({ to_account_id: data.to_account_id, amount_paise: amountPaise }) });
     await refreshBalance();
-    event.currentTarget.reset();
+    form.reset();
     message('Transfer successful.');
   } catch (error) { message(error.message, 'error'); }
-});
-
-document.querySelector('#refresh').addEventListener('click', async () => {
-  try { await refreshBalance(); message('Balance refreshed.'); }
-  catch (error) { message(error.message, 'error'); }
 });
 
 document.querySelector('#logout').addEventListener('click', async () => {
@@ -89,5 +128,17 @@ document.querySelector('#logout').addEventListener('click', async () => {
   accountId = null;
   walletCard.classList.add('hidden');
   accessCard.classList.remove('hidden');
-  message('Logged out on this browser.');
+  setTab(accessCard, 'login');
+  message('Logged out.');
 });
+
+async function restoreSession() {
+  try {
+    const session = await api('/api/session');
+    if (session.authenticated) showAccount(session.account);
+  } catch (error) {
+    message('Could not restore your session. Please refresh or log in again.', 'error');
+  }
+}
+
+restoreSession();

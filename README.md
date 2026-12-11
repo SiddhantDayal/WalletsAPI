@@ -43,10 +43,12 @@ All request and response bodies use JSON. Amounts are positive integer paise. Th
 | --- | --- | --- | --- |
 | POST | `/api/accounts` | Create an account with `username` and `password` | No |
 | POST | `/api/login` | Log in with `username` and `password` | No |
+| GET | `/api/session` | Restore the current signed-in account after a page refresh | Cookie |
 | POST | `/api/logout` | End the current session | Yes |
 | POST | `/api/accounts/deposit` | Deposit `amount_paise` | Yes |
 | GET | `/api/accounts/{id}` | Read the signed-in account's information | Yes; own account only |
 | POST | `/api/accounts/transfer` | Transfer `amount_paise` to `to_account_id` | Yes |
+| GET | `/api/evaluation/database` | Read-only evaluator data: account IDs, usernames, balances, and schema | No |
 
 Example create request:
 
@@ -56,7 +58,9 @@ curl -i -X POST http://localhost:8080/api/accounts \
   -d '{"username":"alice","password":"correct-horse-battery"}'
 ```
 
-Login returns an HttpOnly session cookie. Pass that cookie to the authenticated routes when using a command-line client. Transfers run in a database transaction, lock both accounts in ID order, and reject insufficient funds. Account IDs are random positive 62-bit integers, with PostgreSQL enforcing uniqueness.
+The browser asks for deposit and transfer amounts in rupees, then converts them to integer paise for the API. Login returns an HttpOnly session cookie. The browser checks `/api/session` on page load, so refreshing restores the signed-in account. Pass the cookie to authenticated routes when using a command-line client. Transfers run in a database transaction, lock both accounts in ID order, and reject insufficient funds. Account IDs are random positive integers serialized and stored as decimal strings (`TEXT`), with PostgreSQL enforcing uniqueness. This avoids numeric precision limits in browsers and makes the identifier representation portable. The startup migration converts IDs from the earlier `BIGINT` version to text.
+
+The evaluator page is at <http://localhost:8080/database.html>. Its read-only API does not return password hashes, salts, or session tokens.
 
 ## Notes
 
