@@ -3,7 +3,7 @@ WORKDIR /src
 COPY go.mod ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /walletapi .
+RUN go mod tidy && CGO_ENABLED=0 go build -o /walletapi .
 
 FROM alpine:3.21
 WORKDIR /app
